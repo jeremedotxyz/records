@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vinyl Collection Tracker</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0a0a0f;
+      color: #e8e8f0;
+    }
+    #root {
+      min-height: 100vh;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+    const API_BASE = '/api';
+
+    const GENRES = ['Rock', 'Jazz', 'Electronic', 'Hip-Hop', 'Soul/Funk', 'Indie', 'Metal', 'Punk', 'Folk', 'Classical', 'Ambient', 'Post-Rock', 'Experimental', 'Other'];
+    const FORMATS = ['LP', '12"', '10"', '7"', 'Double LP', 'Triple LP', 'Box Set'];
+    const CONDITIONS = ['M (Mint)', 'NM (Near Mint)', 'VG+ (Very Good Plus)', 'VG (Very Good)', 'G (Good)', 'Fair', 'Poor'];
+
+    function VinylTracker() {
+      const [tab, setTab] = useState('collection');
+      const [records, setRecords] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [editing, setEditing] = useState(null);
+      const [search, setSearch] = useState('');
+      const [filterGenre, setFilterGenre] = useState('');
+      const [sortBy, setSortBy] = useState('added');
+      
+      const [artist, setArtist] = useState('');
+      const [album, setAlbum] = useState('');
+      const [year, setYear] = useState('');
+      const [genre, setGenre] = useState('');
+      const [label, setLabel] = useState('');
+      const [format, setFormat] = useState('LP');
+      const [condition, setCondition] = useState('NM (Near Mint)');
+      const [pressing, setPressing] = useState('');
+      const [price, setPrice] = useState('');
+      const [notes, setNotes] = useState('');
+      
+      useEffect(() => {
+        fetchRecords();
+      }, []);
+      
+      const fetchRecords = async () => {
+        try {
+          const res = await fetch(`${API_BASE}/records`);
+          const data = await res.json();
+          setRecords(data);
+        } catch (err) {
+          console.error('Failed to fetch records:', err);
+        }
+        setLoading(false);
+      };
+      
+      const addRecord = async () => {
+        if (!artist || !album) return;
+        
+        const record = {
+          artist,
+          album,
+          year: year || 'Unknown',
+          genre: genre || 'Other',
+          label: label || 'Unknown',
+          format,
+          condition,
+          pressing: pressing || 'Original',
+          price: price ? parseFloat(price) : 0,
+          notes,
+        };
+        
+        try {
+          if (editing) {
+            await fetch(`${API_BASE}/records/${editing}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(record),
+            });
+            setEditing(null);
+          } else {
+            await fetch(`${API_BASE}/records`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(record),
+            });
+          }
+          
+          clearForm();
+          fetchRecords();
+        } catch (err) {
+          console.error('Failed to save record:', err);
+        }
+      };
+      
+      const clearForm = () => {
+        setArtist('');
+        setAlbum('');
+        setYear('');
+        setGenre('');
+        setLabel('');
+        setFormat('LP');
+        setCondition('NM (Near Mint)');
+        setPressing('');
+        setPrice('');
+        setNotes('');
+      };
+      
+      const editRecord = (r) => {
+        setEditing(r.id);
+        setArtist(r.artist);
+        setAlbum(r.album);
+        setYear(r.year === 'Unknown' ? '' : r.year);
+        setGenre(r.genre);
+        setLabel(r.label === 'Unknown' ? '' : r.label);
+        setFormat(r.format);
+        setCondition(r.condition);
+        setPressing(r.pressing === 'Original' ? '' : r.pressing);
+        setPrice(r.price || '');
+        setNotes(r.notes);
+        setTab('add');
+      };
+      
+      const deleteRecord = async (id) => {
+        if (!confirm('Delete this record?')) return;
+        
+        try {
+          await fetch(`${API_BASE}/records/${id}`, { method: 'DELETE' });
+          fetchRecords();
+        } catch (err) {
+          console.error('Failed to delete record:', err);
+        }
+      };
+      
+      let filtered = records.filter(r => {
+        const searchLower = search.toLowerCase();
+        const matchSearch = !search || 
+          r.artist.toLowerCase().includes(searchLower) ||
+          r.album.toLowerCase().includes(searchLower) ||
+          r.label.toLowerCase().includes(searchLower) ||
+          r.notes.toLowerCase().includes(searchLower);
+        const matchGenre = !filterGenre || r.genre === filterGenre;
+        return matchSearch && matchGenre;
+      });
+      
+      filtered.sort((a, b) => {
+        if (sortBy === 'artist') return a.artist.localeCompare(b.artist);
+        if (sortBy === 'album') return a.album.localeCompare(b.album);
+        if (sortBy === 'year') return (b.year === 'Unknown' ? 0 : b.year) - (a.year === 'Unknown' ? 0 : a.year);
+        if (sortBy === 'added') return new Date(b.added) - new Date(a.added);
+        return 0;
+      });
+      
+      const totalValue = records.reduce((sum, r) => sum + (r.price || 0), 0);
+      const byGenre = records.reduce((acc, r) => {
+        acc[r.genre] = (acc[r.genre] || 0) + 1;
+        return acc;
+      }, {});
+      const byYear = records.reduce((acc, r) => {
+        const decade = r.year === 'Unknown' ? 'Unknown' : Math.floor(r.year / 10) * 10 + 's';
+        acc[decade] = (acc[decade] || 0) + 1;
+        return acc;
+      }, {});
+      const topArtists = Object.entries(
+        records.reduce((acc, r) => {
+          acc[r.artist] = (acc[r.artist] || 0) + 1;
+          return acc;
+        }, {})
+      ).sort((a, b) => b[1] - a[1]).slice(0, 10);
+      
+      if (loading) return <div style={{ minHeight: '100vh', background: '#0a0a0f', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#00ff88' }}>Loading collection...</div>;
+      
+      const Box = ({ children, onClick, style }) => (
+        <div style={{ background: '#13131a', border: '1px solid #1f1f28', borderRadius: '8px', padding: '24px', ...style }} onClick={onClick}>
+          {children}
+        </div>
+      );
+      
+      return (
+        <div style={{ minHeight: '100vh', background: '#0a0a0f', color: '#e8e8f0' }}>
+          <header style={{ background: '#13131a', borderBottom: '1px solid #1f1f28', padding: '20px' }}>
+            <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
+              <h1 style={{ fontSize: '28px', fontWeight: '800', margin: '0 0 16px 0', color: '#fff', letterSpacing: '-0.5px' }}>VINYL COLLECTION</h1>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                {['collection', 'add', 'stats'].map(t => (
+                  <button key={t} onClick={() => setTab(t)} style={{ padding: '10px 20px', background: tab === t ? '#00ff88' : 'transparent', border: tab === t ? 'none' : '1px solid #1f1f28', borderRadius: '6px', color: tab === t ? '#0a0a0f' : '#8b8b98', fontWeight: tab === t ? '700' : '500', fontSize: '13px', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{t}</button>
+                ))}
+              </div>
+            </div>
+          </header>
+          
+          <div style={{ padding: '20px', maxWidth: '1400px', margin: '0 auto' }}>
+            {tab === 'collection' && (
+              <>
+                <Box style={{ marginBottom: '24px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 200px 200px', gap: '12px', alignItems: 'end' }}>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Search</div>
+                      <input type="text" placeholder="Artist, album, label, notes..." value={search} onChange={e => setSearch(e.target.value)} style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Genre</div>
+                      <select value={filterGenre} onChange={e => setFilterGenre(e.target.value)} style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }}>
+                        <option value="">All Genres</option>
+                        {GENRES.map(g => <option key={g} value={g}>{g}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Sort By</div>
+                      <select value={sortBy} onChange={e => setSortBy(e.target.value)} style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }}>
+                        <option value="added">Recently Added</option>
+                        <option value="artist">Artist A-Z</option>
+                        <option value="album">Album A-Z</option>
+                        <option value="year">Year (Newest)</option>
+                      </select>
+                    </div>
+                  </div>
+                </Box>
+                
+                {filtered.length === 0 ? (
+                  <Box style={{ padding: '60px', textAlign: 'center' }}>
+                    <div style={{ fontSize: '48px', marginBottom: '16px' }}>📀</div>
+                    <div style={{ fontSize: '18px', fontWeight: '600', color: '#8b8b98', marginBottom: '8px' }}>No records found</div>
+                    <div style={{ fontSize: '14px', color: '#5b5b68' }}>{records.length === 0 ? 'Add your first record to get started' : 'Try adjusting your filters'}</div>
+                  </Box>
+                ) : (
+                  <div style={{ display: 'grid', gap: '12px' }}>
+                    {filtered.map(r => (
+                      <Box key={r.id} style={{ padding: '20px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '20px', alignItems: 'start' }}>
+                          <div>
+                            <div style={{ fontSize: '18px', fontWeight: '700', color: '#fff', marginBottom: '4px' }}>{r.artist}</div>
+                            <div style={{ fontSize: '16px', color: '#b8b8c8', marginBottom: '12px', fontStyle: 'italic' }}>{r.album}</div>
+                            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+                              <span style={{ fontSize: '13px', color: '#8b8b98' }}>{r.year}</span>
+                              <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: '#3b3b48' }} />
+                              <span style={{ padding: '4px 10px', background: '#1a1a22', border: '1px solid #2a2a38', borderRadius: '12px', fontSize: '11px', color: '#00ff88', fontWeight: '600', textTransform: 'uppercase' }}>{r.genre}</span>
+                              <span style={{ fontSize: '13px', color: '#8b8b98' }}>{r.format}</span>
+                              <span style={{ fontSize: '13px', color: '#8b8b98' }}>{r.condition}</span>
+                              {r.label !== 'Unknown' && (
+                                <>
+                                  <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: '#3b3b48' }} />
+                                  <span style={{ fontSize: '13px', color: '#8b8b98' }}>{r.label}</span>
+                                </>
+                              )}
+                              {r.pressing !== 'Original' && (
+                                <>
+                                  <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: '#3b3b48' }} />
+                                  <span style={{ fontSize: '12px', color: '#6b6b78', fontStyle: 'italic' }}>{r.pressing}</span>
+                                </>
+                              )}
+                              {r.price > 0 && (
+                                <>
+                                  <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: '#3b3b48' }} />
+                                  <span style={{ fontSize: '13px', color: '#8b8b98' }}>${r.price.toFixed(2)}</span>
+                                </>
+                              )}
+                            </div>
+                            {r.notes && (
+                              <div style={{ marginTop: '12px', padding: '10px', background: '#0a0a0f', borderRadius: '4px', fontSize: '13px', color: '#8b8b98', lineHeight: '1.5' }}>{r.notes}</div>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <button onClick={() => editRecord(r)} style={{ padding: '8px 16px', background: 'transparent', border: '1px solid #1f1f28', borderRadius: '6px', color: '#8b8b98', fontSize: '12px', cursor: 'pointer', fontWeight: '600' }}>Edit</button>
+                            <button onClick={() => deleteRecord(r.id)} style={{ padding: '8px 16px', background: 'transparent', border: '1px solid #5b2a2a', borderRadius: '6px', color: '#d85b5b', fontSize: '12px', cursor: 'pointer', fontWeight: '600' }}>Delete</button>
+                          </div>
+                        </div>
+                      </Box>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+            
+            {tab === 'add' && (
+              <Box>
+                <h2 style={{ fontSize: '20px', fontWeight: '700', color: '#fff', marginBottom: '24px', letterSpacing: '-0.5px' }}>{editing ? 'EDIT RECORD' : 'ADD RECORD'}</h2>
+                <div style={{ display: 'grid', gap: '20px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Artist *</div>
+                      <input type="text" value={artist} onChange={e => setArtist(e.target.value)} style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Album *</div>
+                      <input type="text" value={album} onChange={e => setAlbum(e.target.value)} style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }} />
+                    </div>
+                  </div>
+                  
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }}>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Year</div>
+                      <input type="text" value={year} onChange={e => setYear(e.target.value)} placeholder="1973" style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Genre</div>
+                      <select value={genre} onChange={e => setGenre(e.target.value)} style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }}>
+                        <option value="">Select...</option>
+                        {GENRES.map(g => <option key={g} value={g}>{g}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Label</div>
+                      <input type="text" value={label} onChange={e => setLabel(e.target.value)} style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }} />
+                    </div>
+                  </div>
+                  
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '16px' }}>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Format</div>
+                      <select value={format} onChange={e => setFormat(e.target.value)} style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }}>
+                        {FORMATS.map(f => <option key={f} value={f}>{f}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Condition</div>
+                      <select value={condition} onChange={e => setCondition(e.target.value)} style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }}>
+                        {CONDITIONS.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Pressing</div>
+                      <input type="text" value={pressing} onChange={e => setPressing(e.target.value)} placeholder="Original, Reissue, etc." style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Price Paid</div>
+                      <input type="number" step="0.01" value={price} onChange={e => setPrice(e.target.value)} placeholder="0.00" style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px' }} />
+                    </div>
+                  </div>
+                  
+                  <div>
+                    <div style={{ fontSize: '11px', fontWeight: '600', color: '#8b8b98', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Notes</div>
+                    <textarea value={notes} onChange={e => setNotes(e.target.value)} placeholder="Listening notes, where you got it, color variant..." style={{ width: '100%', padding: '12px', background: '#0a0a0f', border: '1px solid #1f1f28', borderRadius: '6px', color: '#e8e8f0', fontSize: '14px', minHeight: '100px', resize: 'vertical', fontFamily: 'system-ui' }} />
+                  </div>
+                  
+                  <div style={{ display: 'flex', gap: '12px' }}>
+                    <button onClick={addRecord} style={{ padding: '14px 28px', background: '#00ff88', border: 'none', borderRadius: '6px', color: '#0a0a0f', fontWeight: '700', fontSize: '14px', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{editing ? 'Update Record' : 'Add Record'}</button>
+                    {editing && (
+                      <button onClick={() => { setEditing(null); clearForm(); }} style={{ padding: '14px 28px', background: 'transparent', border: '1px solid #1f1f28', borderRadius: '6px', color: '#8b8b98', fontWeight: '600', fontSize: '14px', cursor: 'pointer' }}>Cancel</button>
+                    )}
+                  </div>
+                </div>
+              </Box>
+            )}
+            
+            {tab === 'stats' && (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '24px' }}>
+                  <Box style={{ textAlign: 'center', padding: '32px' }}>
+                    <div style={{ fontSize: '48px', fontWeight: '800', color: '#fff', marginBottom: '8px' }}>{records.length}</div>
+                    <div style={{ fontSize: '13px', fontWeight: '600', color: '#8b8b98', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Total Records</div>
+                  </Box>
+                  <Box style={{ textAlign: 'center', padding: '32px' }}>
+                    <div style={{ fontSize: '48px', fontWeight: '800', color: '#00ff88', marginBottom: '8px' }}>${totalValue.toFixed(0)}</div>
+                    <div style={{ fontSize: '13px', fontWeight: '600', color: '#8b8b98', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Total Value</div>
+                  </Box>
+                  <Box style={{ textAlign: 'center', padding: '32px' }}>
+                    <div style={{ fontSize: '48px', fontWeight: '800', color: '#fff', marginBottom: '8px' }}>{Object.keys(byGenre).length}</div>
+                    <div style={{ fontSize: '13px', fontWeight: '600', color: '#8b8b98', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Genres</div>
+                  </Box>
+                  <Box style={{ textAlign: 'center', padding: '32px' }}>
+                    <div style={{ fontSize: '48px', fontWeight: '800', color: '#fff', marginBottom: '8px' }}>{topArtists.length > 0 ? topArtists[0][1] : 0}</div>
+                    <div style={{ fontSize: '13px', fontWeight: '600', color: '#8b8b98', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Most by Artist</div>
+                  </Box>
+                </div>
+                
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+                  <Box>
+                    <h3 style={{ fontSize: '14px', fontWeight: '700', color: '#fff', marginBottom: '20px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>By Genre</h3>
+                    <div style={{ display: 'grid', gap: '12px' }}>
+                      {Object.entries(byGenre).sort((a, b) => b[1] - a[1]).map(([g, count]) => (
+                        <div key={g} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px', background: '#0a0a0f', borderRadius: '6px' }}>
+                          <span style={{ fontSize: '14px', color: '#e8e8f0' }}>{g}</span>
+                          <span style={{ fontSize: '16px', fontWeight: '700', color: '#00ff88' }}>{count}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </Box>
+                  
+                  <Box>
+                    <h3 style={{ fontSize: '14px', fontWeight: '700', color: '#fff', marginBottom: '20px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>By Decade</h3>
+                    <div style={{ display: 'grid', gap: '12px' }}>
+                      {Object.entries(byYear).sort((a, b) => {
+                        if (a[0] === 'Unknown') return 1;
+                        if (b[0] === 'Unknown') return -1;
+                        return b[0].localeCompare(a[0]);
+                      }).map(([decade, count]) => (
+                        <div key={decade} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px', background: '#0a0a0f', borderRadius: '6px' }}>
+                          <span style={{ fontSize: '14px', color: '#e8e8f0' }}>{decade}</span>
+                          <span style={{ fontSize: '16px', fontWeight: '700', color: '#00ff88' }}>{count}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </Box>
+                </div>
+                
+                <Box>
+                  <h3 style={{ fontSize: '14px', fontWeight: '700', color: '#fff', marginBottom: '20px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Top Artists</h3>
+                  <div style={{ display: 'grid', gap: '12px' }}>
+                    {topArtists.map(([artist, count]) => (
+                      <div key={artist} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px', background: '#0a0a0f', borderRadius: '6px' }}>
+                        <span style={{ fontSize: '14px', color: '#e8e8f0' }}>{artist}</span>
+                        <span style={{ fontSize: '16px', fontWeight: '700', color: '#00ff88' }}>{count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </Box>
+              </>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.render(<VinylTracker />, document.getElementById('root'));
+  </script>
+</body>
+</html>
